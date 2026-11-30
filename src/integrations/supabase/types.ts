@@ -1023,6 +1023,8 @@ export type Database = {
           id: string
           nome: string
           ordem: number
+          origem_ambiente_indice: number | null
+          origem_sessao_id: string | null
           project_id: string
           tipo: string | null
           updated_at: string
@@ -1039,6 +1041,8 @@ export type Database = {
           id?: string
           nome?: string
           ordem?: number
+          origem_ambiente_indice?: number | null
+          origem_sessao_id?: string | null
           project_id: string
           tipo?: string | null
           updated_at?: string
@@ -1055,11 +1059,20 @@ export type Database = {
           id?: string
           nome?: string
           ordem?: number
+          origem_ambiente_indice?: number | null
+          origem_sessao_id?: string | null
           project_id?: string
           tipo?: string | null
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "implantacao_eap_ambientes_origem_sessao_id_fkey"
+            columns: ["origem_sessao_id"]
+            isOneToOne: false
+            referencedRelation: "orcamento_sessoes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "implantacao_eap_ambientes_project_id_fkey"
             columns: ["project_id"]
@@ -3982,6 +3995,10 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      iniciar_eap_cliente: {
+        Args: { _customer_id: string; _ppe?: boolean }
+        Returns: string
       }
       is_staff: { Args: { _user_id: string }; Returns: boolean }
       recalcular_kit_precos_empresa: {

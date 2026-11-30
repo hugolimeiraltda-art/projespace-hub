@@ -114,6 +114,7 @@ export default function CustomerDetail() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [redeRefresh, setRedeRefresh] = useState(0);
+  const [startingEap, setStartingEap] = useState(false);
 
   const [form, setForm] = useState({
     contrato: '',
@@ -153,6 +154,21 @@ export default function CustomerDetail() {
 
   const menuAccess = getAccess(isPPE ? 'carteira-clientes-ppe' : 'carteira-clientes');
   const canEdit = user?.role === 'admin' || user?.role === 'implantacao' || menuAccess === 'completo';
+  const canStartEap = user?.role === 'admin' || user?.role === 'implantacao' || (!isPPE && user?.role === 'projetos');
+
+  const iniciarEap = async () => {
+    if (!id || !canStartEap || startingEap) return;
+    setStartingEap(true);
+    try {
+      const { data, error } = await supabase.rpc('iniciar_eap_cliente', { _customer_id: id, _ppe: isPPE });
+      if (error) throw error;
+      if (!data) throw new Error('Não foi possível vincular a EAP ao cliente.');
+      setProjectId(data);
+      toast({ title: 'EAP disponível para preenchimento' });
+    } catch (error) {
+      toast({ title: 'Não foi possível iniciar a EAP', description: error instanceof Error ? error.message : 'Tente novamente.', variant: 'destructive' });
+    } finally { setStartingEap(false); }
+  };
 
   useEffect(() => {
     if (id) {
@@ -887,6 +903,10 @@ export default function CustomerDetail() {
         {projectId && <OperacaoAssistidaResumo projectId={projectId} />}
         {projectId && <HistoricoImplantacao projectId={projectId} />}
         {projectId && <EapObra projectId={projectId} mode={canEdit ? "backoffice" : "leitura"} titled />}
+        {!projectId && canStartEap && <Card>
+          <CardHeader><CardTitle>EAP da Obra · Antes e Depois por Ambiente</CardTitle></CardHeader>
+          <CardContent><Button onClick={iniciarEap} disabled={startingEap}>{startingEap ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileText className="h-4 w-4 mr-2" />}Iniciar EAP</Button></CardContent>
+        </Card>}
         {!isPPE && projectId && <TapVendaResumo projectId={projectId} />}
 
         {/* Devolução do Projeto (Engenharia) */}

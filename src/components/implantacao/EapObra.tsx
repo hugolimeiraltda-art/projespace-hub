@@ -8,6 +8,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Plus, Trash2, Download, Camera, ImageIcon, Sparkles } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
+import { EapBudgetPicker } from './EapBudgetPicker';
+import { parseEapProposal, eapImportRows } from '@/lib/eap-import';
 
 type Equip = { nome: string; qtd?: number; instalado?: boolean };
 type Ambiente = {
@@ -23,6 +25,7 @@ type Ambiente = {
   concluido: boolean;
   concluido_at: string | null;
   concluido_por: string | null;
+  origem_sessao_id?: string | null;
 };
 
 type Mode = 'backoffice' | 'execucao' | 'leitura';
@@ -41,7 +44,9 @@ async function compress(file: File): Promise<File> {
       if (width > MAX_W) { height = Math.round(height * (MAX_W / width)); width = MAX_W; }
       const c = document.createElement('canvas');
       c.width = width; c.height = height;
-      c.getContext('2d')!.drawImage(img, 0, 0, width, height);
+      const ctx = c.getContext('2d');
+      if (!ctx) { resolve(file); return; }
+      ctx.drawImage(img, 0, 0, width, height);
       c.toBlob((b) => resolve(b ? new File([b], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp' }) : file), 'image/webp', QUAL);
     };
     img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
@@ -84,49 +89,44 @@ export function EapObra({ projectId, mode, titled }: { projectId: string; mode: 
   const [ambientes, setAmbientes] = useState<Ambiente[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [sessaoId, setSessaoId] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const load = useCallback(async () => {
-    const [{ data }, { data: proj }] = await Promise.all([
+    const [{ data, error }, { data: proj }] = await Promise.all([
       supabase.from('implantacao_eap_ambientes').select('*').eq('project_id', projectId).order('ordem'),
       supabase.from('projects').select('observacoes').eq('id', projectId).maybeSingle(),
     ]);
+    if (error) {
+      toast({ title: 'Erro ao carregar a EAP', description: error.message, variant: 'destructive' });
+      setLoading(false);
+      return;
+    }
     setAmbientes((data as any) || []);
     setSessaoId(proj?.observacoes?.match(/\[PROJETO_IA:([^\]]+)\]/)?.[1] || null);
     setLoading(false);
-  }, [projectId]);
+  }, [projectId, toast]);
 
   useEffect(() => { load(); }, [load]);
 
-  const importar = async () => {
-    if (!sessaoId) return;
+  const importar = async (sourceId: string) => {
+    if (busy === 'import') return;
     setBusy('import');
     try {
-      const { data: s } = await supabase.from('orcamento_sessoes').select('proposta_gerada').eq('id', sessaoId).maybeSingle();
-      let parsed: any = null;
-      try { parsed = JSON.parse(s?.proposta_gerada || ''); } catch { parsed = null; }
-      const itens = parsed?.itens;
-      const { data: midias } = await supabase.from('orcamento_midias').select('arquivo_url, nome_arquivo, tipo').eq('sessao_id', sessaoId);
+      const { data: existing, error: existingError } = await supabase.from('implantacao_eap_ambientes').select('ordem,origem_sessao_id').eq('project_id', projectId);
+      if (existingError) throw existingError;
+      if (existing?.some(a => a.origem_sessao_id === sourceId)) throw new Error('Este orçamento já foi importado nesta EAP.');
+      const { data: s, error: sessionError } = await supabase.from('orcamento_sessoes').select('proposta_gerada').eq('id', sourceId).single();
+      if (sessionError) throw sessionError;
+      const { data: midias, error: mediaError } = await supabase.from('orcamento_midias').select('arquivo_url, nome_arquivo, tipo').eq('sessao_id', sourceId);
+      if (mediaError) throw mediaError;
       const byName: Record<string, string> = {};
-      (midias || []).forEach((m: any) => { if (m.tipo === 'foto') byName[m.nome_arquivo] = 'orc:' + m.arquivo_url; });
-      let lista: any[] = itens?.ambientes || [];
-      if (lista.length === 0) {
-        const all = [...(itens?.kits || []), ...(itens?.avulsos || [])];
-        lista = [{ nome: 'Geral', tipo: 'geral', equipamentos: all.map((i: any) => `${i.qtd}x ${i.nome}`), fotos: Object.keys(byName) }];
-      }
-      const rows = lista.map((a: any, i: number) => ({
-        project_id: projectId,
-        ordem: i,
-        nome: a.nome || `Ambiente ${i + 1}`,
-        tipo: a.tipo || null,
-        descricao: a.descricao_funcionamento || null,
-        equipamentos: (a.equipamentos || []).map((e: string) => ({ nome: e, instalado: false })),
-        fotos_antes: (a.fotos || []).map((f: string) => (f.startsWith('http') ? f : byName[f])).filter(Boolean),
-      }));
-      if (rows.length === 0) throw new Error('A proposta não tem ambientes nem equipamentos.');
+      (midias || []).forEach(m => { if (m.tipo === 'foto') byName[m.nome_arquivo] = /^https?:\/\//.test(m.arquivo_url) ? m.arquivo_url : 'orc:' + m.arquivo_url; });
+      const rows = eapImportRows(parseEapProposal(s?.proposta_gerada || '', byName), projectId, sourceId, (existing || []).map(a => a.ordem));
       const { error } = await supabase.from('implantacao_eap_ambientes').insert(rows);
       if (error) throw error;
       toast({ title: 'EAP carregada', description: `${rows.length} ambiente(s) trazidos da proposta.` });
-      load();
+      setPickerOpen(false);
+      await load();
     } catch (e: any) {
       toast({ title: 'Não foi possível carregar a EAP', description: e.message, variant: 'destructive' });
     }
@@ -213,13 +213,15 @@ export function EapObra({ projectId, mode, titled }: { projectId: string; mode: 
 
   const body = (
     <div className="space-y-3">
+      {editavel && <Button size="sm" variant="outline" onClick={() => setPickerOpen(true)} disabled={busy === 'import'}><Download className="h-4 w-4 mr-1" />Importar Orçamento IA</Button>}
+      {editavel && <EapBudgetPicker open={pickerOpen} onOpenChange={setPickerOpen} onImport={importar} importing={busy === 'import'} />}
       {ambientes.length === 0 && (
         <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground space-y-2">
           <p>Nenhum ambiente na EAP da obra ainda.</p>
           {editavel && (
             <div className="flex flex-wrap gap-2">
               {sessaoId && (
-                <Button size="sm" onClick={importar} disabled={busy === 'import'}>
+                <Button size="sm" onClick={() => importar(sessaoId)} disabled={busy === 'import'}>
                   {busy === 'import' ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Download className="h-4 w-4 mr-1" />}
                   Carregar EAP da proposta
                 </Button>
@@ -258,13 +260,16 @@ export function EapObra({ projectId, mode, titled }: { projectId: string; mode: 
                   <span className={eq.instalado ? 'text-primary text-xs' : 'text-muted-foreground text-xs'}>{eq.instalado ? '✓' : '○'}</span>
                 ) : null}
                 {editavel ? (
+                  <>
+                  {eq.qtd && <span className="text-xs text-muted-foreground shrink-0">{eq.qtd}×</span>}
                   <Input
                     defaultValue={eq.nome}
                     className="h-7 text-sm"
                     onBlur={(e) => e.target.value !== eq.nome && save(a.id, { equipamentos: a.equipamentos.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)) })}
                   />
+                  </>
                 ) : (
-                  <span className="text-sm">{eq.nome}</span>
+                  <span className="text-sm">{eq.qtd ? `${eq.qtd}× ` : ''}{eq.nome}</span>
                 )}
                 {editavel && (
                   <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Remover equipamento"

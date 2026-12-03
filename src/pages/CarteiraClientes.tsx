@@ -32,7 +32,8 @@ import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { Plus, Users, Building2, Camera, DoorOpen, Loader2, CalendarClock, AlertTriangle, DollarSign } from 'lucide-react';
+import { Plus, Users, Building2, Camera, DoorOpen, Loader2, CalendarClock, AlertTriangle, DollarSign, HardHat } from 'lucide-react';
+import { useMenuPermissions } from '@/hooks/useMenuPermissions';
 import { format, addMonths, isBefore, isAfter, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { CarteiraClientesTable } from '@/components/CarteiraClientesTable';
@@ -121,6 +122,13 @@ export default function CarteiraClientes({ tipoCarteira = 'PCI' }: CarteiraClien
   const [expiringDialogOpen, setExpiringDialogOpen] = useState(false);
   const [expiringDialogData, setExpiringDialogData] = useState<{ title: string; customers: Customer[] }>({ title: '', customers: [] });
   const [faciaisDialogOpen, setFaciaisDialogOpen] = useState(false);
+  const [implantacaoResumo, setImplantacaoResumo] = useState<{ emImplantacao: number; obrasAbertas: number } | null>(null);
+
+  const { canAccess } = useMenuPermissions();
+  const implantacaoMenuKey = tipoCarteira === 'PPE' ? 'implantacao/ppe' : 'implantacao/em-implantacao';
+  const implantacaoRoute = tipoCarteira === 'PPE'
+    ? '/startup-projetos?tab=ppe'
+    : '/startup-projetos?tab=em-implantacao';
 
   const canCreate = user?.role === 'admin' || user?.role === 'implantacao';
   const basePath = tipoCarteira === 'PPE' ? '/carteira-clientes-ppe' : '/carteira-clientes';
@@ -129,8 +137,26 @@ export default function CarteiraClientes({ tipoCarteira = 'PCI' }: CarteiraClien
 
   useEffect(() => {
     fetchCustomers();
+    fetchImplantacaoResumo();
     if (tipoCarteira === 'PPE') fetchTotensSummary();
   }, [tipoCarteira]);
+
+  const fetchImplantacaoResumo = async () => {
+    try {
+      const { data, error } = await supabase.rpc('clientes_em_implantacao', {
+        _is_ppe: tipoCarteira === 'PPE',
+      });
+      if (error) throw error;
+      const row = (data || [])[0] as { em_implantacao: number; obras_abertas: number } | undefined;
+      setImplantacaoResumo({
+        emImplantacao: Number(row?.em_implantacao ?? 0),
+        obrasAbertas: Number(row?.obras_abertas ?? 0),
+      });
+    } catch (e) {
+      console.error('Error fetching implantation summary', e);
+      setImplantacaoResumo(null);
+    }
+  };
 
   const fetchTotensSummary = async () => {
     try {
@@ -978,6 +1004,49 @@ export default function CarteiraClientes({ tipoCarteira = 'PCI' }: CarteiraClien
             </CardContent>
           </Card>
         </div>}
+
+        {/* Clients in implantation */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+          <Card
+            className={`border-l-4 border-l-blue-500 ${canAccess(implantacaoMenuKey) ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
+            onClick={canAccess(implantacaoMenuKey) ? () => navigate(implantacaoRoute) : undefined}
+          >
+            <CardContent className="pt-3 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-blue-100 rounded-lg">
+                  <HardHat className="w-4 h-4 text-blue-600" />
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Em Implantação</p>
+                  <p className="text-xl font-bold text-blue-600">
+                    {implantacaoResumo ? implantacaoResumo.emImplantacao : '-'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">aguardando ativação</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card
+            className={`border-l-4 border-l-amber-500 ${canAccess(implantacaoMenuKey) ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
+            onClick={canAccess(implantacaoMenuKey) ? () => navigate(implantacaoRoute) : undefined}
+          >
+            <CardContent className="pt-3 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-amber-100 rounded-lg">
+                  <CalendarClock className="w-4 h-4 text-amber-600" />
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Obras Abertas</p>
+                  <p className="text-xl font-bold text-amber-600">
+                    {implantacaoResumo ? implantacaoResumo.obrasAbertas : '-'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">implantação não concluída</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
 
         {/* Active Clients by Praça */}
         {tipoCarteira !== 'PPE' && <div className="grid grid-cols-5 gap-3 mb-4">

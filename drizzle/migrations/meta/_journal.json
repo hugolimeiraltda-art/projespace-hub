@@ -92,6 +92,13 @@
       "when": 1796077812024,
       "tag": "0012_eap_projetos_e_midias_importacao",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796306372237,
+      "tag": "0013_clientes_em_implantacao_contagem",
+      "breakpoints": true
     }
   ]
 }

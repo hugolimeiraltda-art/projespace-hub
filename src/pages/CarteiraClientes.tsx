@@ -122,6 +122,7 @@ export default function CarteiraClientes({ tipoCarteira = 'PCI' }: CarteiraClien
   const [expiringDialogOpen, setExpiringDialogOpen] = useState(false);
   const [expiringDialogData, setExpiringDialogData] = useState<{ title: string; customers: Customer[] }>({ title: '', customers: [] });
   const [faciaisDialogOpen, setFaciaisDialogOpen] = useState(false);
+  const [selectedPraca, setSelectedPraca] = useState('BHZ');
   const [implantacaoResumo, setImplantacaoResumo] = useState<{ emImplantacao: number } | null>(null);
 
   const { canAccess } = useMenuPermissions();
@@ -430,7 +431,7 @@ export default function CarteiraClientes({ tipoCarteira = 'PCI' }: CarteiraClien
   }, {} as Record<string, number>);
   const PRACAS_ORDER = ['SPO', 'BHZ', 'VIX', 'RJO'];
   const pracaEntries = [
-    ...PRACAS_ORDER.filter(p => activeByPraca[p]).map(p => ({ praca: p, count: activeByPraca[p] })),
+    ...PRACAS_ORDER.map(p => ({ praca: p, count: activeByPraca[p] || 0 })),
     ...Object.keys(activeByPraca).filter(p => p !== '_total' && !PRACAS_ORDER.includes(p)).sort().map(p => ({ praca: p, count: activeByPraca[p] })),
   ];
 
@@ -1028,7 +1029,7 @@ export default function CarteiraClientes({ tipoCarteira = 'PCI' }: CarteiraClien
         </div>
 
         {/* Active Clients by Praça */}
-        {tipoCarteira !== 'PPE' && <div className="grid grid-cols-5 gap-3 mb-4">
+        {tipoCarteira !== 'PPE' && <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
           <Card className="border-l-4 border-l-green-500">
             <CardContent className="pt-3 pb-3">
               <div className="flex items-center gap-2">
@@ -1042,21 +1043,31 @@ export default function CarteiraClientes({ tipoCarteira = 'PCI' }: CarteiraClien
               </div>
             </CardContent>
           </Card>
-          {pracaEntries.map(({ praca, count }) => (
-            <Card key={praca} className="border-l-4 border-l-primary">
+            <Card className="border-l-4 border-l-primary">
               <CardContent className="pt-3 pb-3">
                 <div className="flex items-center gap-2">
                   <div className="p-1.5 bg-primary/10 rounded-lg">
                     <Building2 className="w-4 h-4 text-primary" />
                   </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Ativos {praca}</p>
-                    <p className="text-xl font-bold">{count}</p>
+                  <div className="min-w-0 flex-1">
+                    <Label htmlFor="active-praca" className="text-xs text-muted-foreground">Ativos por praça</Label>
+                    <div className="mt-1 flex items-center justify-between gap-3">
+                      <Select value={selectedPraca} onValueChange={setSelectedPraca}>
+                        <SelectTrigger id="active-praca" className="w-40" aria-label="Selecionar praça">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {pracaEntries.map(({ praca }) => (
+                            <SelectItem key={praca} value={praca}>{praca}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xl font-bold tabular-nums" aria-live="polite">{activeByPraca[selectedPraca] || 0}</p>
+                    </div>
                   </div>
                 </div>
               </CardContent>
             </Card>
-          ))}
         </div>}
 
         {/* Expiring Contracts Dialog */}

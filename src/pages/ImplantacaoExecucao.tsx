@@ -889,6 +889,20 @@ export default function ImplantacaoExecucao() {
     }
   };
 
+  const [pendenciasObra, setPendenciasObra] = useState<Array<{ id: string; tipo: string; descricao: string | null; status: string; created_at: string; created_by_name: string | null }>>([]);
+  const carregarPendenciasObra = async () => {
+    if (!project?.numero_projeto) return;
+    const { data } = await supabase
+      .from('manutencao_pendencias')
+      .select('id, tipo, descricao, status, created_at, created_by_name')
+      .eq('numero_os', `IMP-${project.numero_projeto}`)
+      .in('tipo', ['DEPT_INSTALACAO', 'CLIENTE_INSTALACAO'] as any)
+      .order('created_at', { ascending: false });
+    setPendenciasObra((data as any) || []);
+  };
+  useEffect(() => { carregarPendenciasObra(); }, [project?.numero_projeto]);
+
+
   if (isLoading) {
     return (
       <Layout>
@@ -990,6 +1004,7 @@ export default function ImplantacaoExecucao() {
       
       if (isDept) setPendenciaDeptTexto('');
       else setPendenciaClienteTexto('');
+      carregarPendenciasObra();
 
       if (customer) {
         const { count } = await supabase
@@ -1001,7 +1016,8 @@ export default function ImplantacaoExecucao() {
       }
     } catch (error) {
       console.error('Error creating pendencia:', error);
-      toast({ title: 'Erro', description: 'Não foi possível criar a pendência.', variant: 'destructive' });
+      const msg = (error as any)?.message || '';
+      toast({ title: 'Erro', description: /row-level security|permission/i.test(msg) ? 'Seu perfil não tem permissão para abrir pendências.' : `Não foi possível criar a pendência. ${msg}`, variant: 'destructive' });
     } finally {
       setCriandoPendencia(false);
     }
@@ -2263,6 +2279,20 @@ export default function ImplantacaoExecucao() {
                           <Plus className="w-4 h-4 mr-1" />
                           Abrir Pendência Departamento
                         </Button>
+                        {pendenciasObra.filter(p => p.tipo === 'DEPT_INSTALACAO').length > 0 && (
+                          <div className="space-y-1">
+                            <span className="text-xs text-muted-foreground">Pendências abertas nesta obra:</span>
+                            {pendenciasObra.filter(p => p.tipo === 'DEPT_INSTALACAO').map(p => (
+                              <div key={p.id} className="text-xs rounded border border-border bg-muted/40 px-2 py-1">
+                                <div className="flex justify-between gap-2 text-muted-foreground">
+                                  <span>{new Date(p.created_at).toLocaleString('pt-BR')}{p.created_by_name ? ` · ${p.created_by_name}` : ''}</span>
+                                  <span className="font-medium">{p.status}</span>
+                                </div>
+                                <div className="whitespace-pre-wrap">{p.descricao}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       {/* 3.6 - Pendência de Cliente (Instalação) */}
@@ -2283,6 +2313,20 @@ export default function ImplantacaoExecucao() {
                           <Plus className="w-4 h-4 mr-1" />
                           Abrir Pendência Cliente
                         </Button>
+                        {pendenciasObra.filter(p => p.tipo === 'CLIENTE_INSTALACAO').length > 0 && (
+                          <div className="space-y-1">
+                            <span className="text-xs text-muted-foreground">Pendências abertas nesta obra:</span>
+                            {pendenciasObra.filter(p => p.tipo === 'CLIENTE_INSTALACAO').map(p => (
+                              <div key={p.id} className="text-xs rounded border border-border bg-muted/40 px-2 py-1">
+                                <div className="flex justify-between gap-2 text-muted-foreground">
+                                  <span>{new Date(p.created_at).toLocaleString('pt-BR')}{p.created_by_name ? ` · ${p.created_by_name}` : ''}</span>
+                                  <span className="font-medium">{p.status}</span>
+                                </div>
+                                <div className="whitespace-pre-wrap">{p.descricao}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </>
                   )}

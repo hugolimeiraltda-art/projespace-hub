@@ -163,6 +163,14 @@ const handler = async (req: Request): Promise<Response> => {
           );
         }
 
+        const emailDomain = String(email || "").trim().toLowerCase().split("@")[1] || "";
+        if (!["emive.com.br", "graberalarmes.com.br"].includes(emailDomain)) {
+          return new Response(
+            JSON.stringify({ error: "Apenas e-mails @emive.com.br ou @graberalarmes.com.br são permitidos." }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
         // Create user in auth
         const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
           email,
